@@ -1,100 +1,101 @@
-import { useRef, useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { chatApi } from "../services/api";
-
 
 interface ChatInputProps {
   className?: string;
-  onMessageSent: (userMessage: string, aiResponse: string) => void;
+  onMessageSent: (userMessage: string, aiResponse: string, sources?: string[]) => void;
   setIsLoading: (loading: boolean) => void;
+  disabled?: boolean;
 }
 
-const ChatInput = ({ className, onMessageSent, setIsLoading }: ChatInputProps) => {
-  const [isPressed, setIsPressed] = useState(false);
-  const defaultMsg = "Let's Start Chatting!, type your question here...";
+const ChatInput: React.FC<ChatInputProps> = ({
+  className = "",
+  onMessageSent,
+  setIsLoading,
+  disabled = false,
+}) => {
   const [message, setMessage] = useState("");
-  const editorRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const handleCustomPrompt = (e: Event) => {
+      const customEvent = e as CustomEvent<string>;
+      if (customEvent.detail) {
+        setMessage(customEvent.detail);
+        if (textareaRef.current) {
+          textareaRef.current.focus();
+        }
+      }
+    };
+
+    window.addEventListener("sample-prompt", handleCustomPrompt);
+    return () => window.removeEventListener("sample-prompt", handleCustomPrompt);
+  }, []);
+
+  useEffect(() => {
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 120)}px`;
+    }
+  }, [message]);
 
   const handleSend = async () => {
     const trimmedMessage = message.trim();
-    if (!trimmedMessage) return;
+    if (!trimmedMessage || disabled) return;
+
+    setMessage("");
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
 
     setIsLoading(true);
-    
+
     try {
       const response = await chatApi.sendMessage(trimmedMessage);
-      onMessageSent(trimmedMessage, response.answer);
+      onMessageSent(trimmedMessage, response.answer, response.sources);
     } catch (error) {
-      console.error("Error sending message:", error);
+      console.error("Error sending chat message:", error);
       const errorMessage = error instanceof Error ? error.message : "Failed to send message";
-      onMessageSent(trimmedMessage, `Sorry, I encountered an error: ${errorMessage}`);
+      onMessageSent(trimmedMessage, `⚠️ Error: ${errorMessage}`);
     } finally {
       setIsLoading(false);
-      setMessage("");
-      if (editorRef.current) editorRef.current.innerHTML = "";
     }
   };
 
-  const triggerPressAnimation = () => {
-    setIsPressed(true);
-    setTimeout(() => setIsPressed(false), 150);
-  };
-
-  const handleClick = () => {
-    triggerPressAnimation();
-    handleSend();
-  };
-
-  const handleEnterKey = () => {
-    triggerPressAnimation();
-    handleSend();
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
   };
 
   return (
-    <div
-      className={`relative mx-10 
-     ${className}`}
-    >
-      <div className="relative bg-gray-800 rounded-3xl pl-4 pr-16 min-h-full flex items-center">
-        <div
-          ref={editorRef}
-          className="chat-input w-full outline-none overflow-y-auto max-h-32 py-3 leading-6"
-          contentEditable
-          suppressContentEditableWarning
-          data-placeholder={defaultMsg}
-          onInput={(e: React.FormEvent<HTMLDivElement>) => {
-            const el = e.currentTarget;
-            if (el.innerText.trim() === "") el.innerHTML = "";
-            setMessage(el.innerText);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              handleEnterKey();
-            }
-          }}
+    <div className={`relative max-w-4xl mx-auto w-full ${className}`}>
+      <div className="relative flex items-center bg-slate-800/80 hover:bg-slate-800 backdrop-blur-md rounded-2xl border border-slate-700/80 shadow-2xl focus-within:border-indigo-500/80 focus-within:ring-2 focus-within:ring-indigo-500/20 transition-all duration-200">
+        <textarea
+          ref={textareaRef}
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          onKeyDown={handleKeyDown}
+          disabled={disabled}
+          placeholder={disabled ? "Please upload a PDF document to start chatting..." : "Ask a question about the uploaded document (Enter to send, Shift+Enter for new line)..."}
+          rows={1}
+          className="w-full py-3.5 pl-5 pr-14 bg-transparent text-slate-100 placeholder-slate-400 text-sm outline-none resize-none max-h-32 min-h-[48px]"
         />
 
         <button
           type="button"
-          aria-label="Send message"
-          disabled={!message.trim()}
-          onClick={handleClick}
-          className={`absolute right-2 top-1/2 -translate-y-1/2 translate-x-1/2 p-3 cursor-pointer rounded-full bg-gray-900 hover:bg-gray-950 transition-all duration-200 ring-2 ring-blue-500 ring-offset-2
-            ${isPressed ? "scale-95" : "scale-100 hover:scale-105"}`}
+          disabled={!message.trim() || disabled}
+          onClick={handleSend}
+          className={`absolute right-2 p-2.5 rounded-xl transition-all duration-200 ${
+            message.trim() && !disabled
+              ? "bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30 scale-100 hover:scale-105 active:scale-95"
+              : "bg-slate-700/50 text-slate-500 cursor-not-allowed"
+          }`}
+          title="Send message"
         >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            className="w-8 h-8 text-white"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M5 12l14-7-7 14-2-6-6-2z"
-            />
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
           </svg>
         </button>
       </div>
